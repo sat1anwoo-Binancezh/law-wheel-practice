@@ -31,14 +31,14 @@
     <div class="bar">
       <h1>大题满分集训</h1>
       <nav aria-label="切换科目">
-        <a href="civil.html" data-subject="civil">民法</a>
-        <a href="criminal.html" data-subject="criminal">刑法</a>
-        <a href="law.html?subject=L&v=a4f63bb09a" data-subject="jurisprudence">法理</a>
-        <a href="law.html?subject=X&v=a4f63bb09a" data-subject="constitution">宪法</a>
+        <a href="civil.html?v=6f76b86067" data-subject="civil">民法</a>
+        <a href="criminal.html?v=841cf8e137" data-subject="criminal">刑法</a>
+        <a href="law.html?subject=L&amp;v=a9a5c4def2" data-subject="jurisprudence">法理</a>
+        <a href="law.html?subject=X&amp;v=a9a5c4def2" data-subject="constitution">宪法</a>
       </nav>
     </div>
   </header>
-  <main><iframe id="training" title="刑法案例训练" src="criminal.html"></iframe></main>
+  <main><iframe id="training" title="刑法案例训练" src="criminal.html?v=841cf8e137"></iframe></main>
   <script>
     const tabs = [...document.querySelectorAll('[data-subject]')];
     const frame = document.getElementById('training');
