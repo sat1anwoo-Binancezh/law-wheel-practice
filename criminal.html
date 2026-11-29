@@ -651,7 +651,7 @@ body.typing .step .act{position:static}
 #caseGuide .rcard h3{font-size:1rem;margin-bottom:5px}
 @media(max-width:700px){#methodBtn{white-space:nowrap}}
 </style>
-<script src="highlights.js?v=1"></script>
+<script src="highlights.js?v=2"></script>
 </head>
 <body>
 
@@ -3541,7 +3541,7 @@ function xwNormalizeNotes(raw){
       var t=typeof p==='string'?p:p&&p.text;
       t=xwCleanText(t);
       if(!t)return;
-      var part={text:t, full:!!p?.full, section:p?.section||'sheet', start:p?.start, end:p?.end};
+      var part={text:t, section:p?.section||'sheet', start:p?.start, end:p?.end};
       if(!e.parts.some(function(x){return x.text===t && x.section===part.section && x.start===part.start && x.end===part.end;}))e.parts.push(part);
     });
   });
@@ -3550,8 +3550,9 @@ function xwNormalizeNotes(raw){
 function xwNotes(){return xwNormalizeNotes(readJSON(nsKey('criminal-notes-v1'),[]));}
 function xwSaveNotes(a){
   a=xwNormalizeNotes(a);
-  writeJSON(nsKey('criminal-notes-v1'),a);
+  if(!writeJSON(nsKey('criminal-notes-v1'),a))return false;
   var e=$('xwNotesCount');if(e)e.textContent=a.length+' 题';
+  return true;
 }
 function xwCleanText(s){return String(s||'').replace(/\u00a0/g,' ').replace(/\s+/g,' ').trim();}
 function xwAnswerText(q,section){
@@ -3605,24 +3606,15 @@ function xwNoteToggle(){
   if(!quote){toast('先选中参考答卷里要背的那一句，再按 R 摘录');return;}
   var a=xwNotes(),idx=a.findIndex(function(n){return n.qid===q.id;});
   var n=idx<0?{qid:q.id,qno:qi+1,type:TYPE_NAMES[typeOf(q)],src:q.src,title:plain(q.title),name:nameOf(q),parts:[],at:Date.now()}:a[idx];
-  var answer=xwAnswerText(q,quote.section);
-  var at=n.parts.findIndex(function(p){
-    if(p.section!==quote.section)return false;
-    var pos=TrainingNotes.position(answer,p);
-    return pos && pos[0]===quote.start && pos[1]===quote.end;
-  });
-  if(at>=0){
-    n.parts.splice(at,1);
-    if(!n.parts.length&&idx>=0)a.splice(idx,1);
-    toast('已取消这段摘录');
-  }else{
-    n.parts.push(quote);n.at=Date.now();
-    if(idx<0)a.push(n);
-    toast('已标红并追加到本题摘录');
-  }
-  xwSaveNotes(a);
+  var within=n.parts.filter(function(p){return p.section===quote.section;});
+  var result=TrainingNotes.toggle(xwAnswerText(q,quote.section),within,quote);
+  n.parts=n.parts.filter(function(p){return p.section!==quote.section;}).concat(result.parts);
+  n.at=Date.now();
+  if(idx<0)a.push(n);
   var sel=window.getSelection();if(sel)sel.removeAllRanges();
+  if(!xwSaveNotes(a)){toast('保存失败，勾画没有变更');return;}
   xwRenderHighlights();
+  toast(result.removing?'已取消这段勾画':'已勾画并加入本题摘录');
 }
 function xwRenderHighlights(){
   var fin=$('steps').querySelector('.finish'),q=QS[qi];
@@ -3633,7 +3625,7 @@ function xwRenderHighlights(){
     var root=fin.querySelector(selector);
     if(!root)continue;
     var parts=note?note.parts.filter(function(p){return p.section===section;}):[];
-    root.classList.toggle('xw-red-full',parts.some(function(p){return p.full;}));
+    root.classList.remove('xw-red-full');
     TrainingNotes.paint(root,TrainingNotes.ranges(root.textContent,parts));
   }
 }
@@ -3663,7 +3655,7 @@ function xwOpenNotes(){
   });
   $('xwNotebookIn').innerHTML=h;modal.classList.add('show');document.body.style.overflow='hidden';
   $('xwNotebookClose').onclick=xwCloseNotes;$('xwExportMd').onclick=xwExportMarkdown;
-  $('xwNotebookIn').querySelectorAll('[data-xw-del]').forEach(function(b){b.onclick=function(){var arr=xwNotes();arr.splice(+b.dataset.xwDel,1);xwSaveNotes(arr);xwOpenNotes();};});
+  $('xwNotebookIn').querySelectorAll('[data-xw-del]').forEach(function(b){b.onclick=function(){var arr=xwNotes();arr.splice(+b.dataset.xwDel,1);if(!xwSaveNotes(arr)){toast('删除未保存');return;}xwRenderHighlights();xwOpenNotes();};});
   $('xwNotebookIn').querySelectorAll('[data-xw-go]').forEach(function(b){b.onclick=function(){var j=QS.findIndex(function(q){return q.id===b.dataset.xwGo;});xwCloseNotes();if(j>=0){load(j);window.scrollTo({top:0});}};});
 }
 function xwCloseNotes(){$('xwNotebook').classList.remove('show');document.body.style.overflow='';}

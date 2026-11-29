@@ -696,7 +696,7 @@ dialog {margin:auto;border-radius:var(--r-lg)}
 }
 
 </style>
-<script src="highlights.js?v=1"></script>
+<script src="highlights.js?v=2"></script>
 </head>
 <body>
 <header class="top"><div class="in"><div class="logo"><span id="subjectName">大轮盘</span><button class="top-diagnosis" id="diagnosis" type="button">阶段诊断</button><button class="top-diagnosis" id="methods" type="button">做题方法</button></div><div class="acts top-actions"><button class="pill menu-btn mobile" id="directory" aria-controls="sidebar" aria-expanded="false">题目目录</button><button class="pill" id="notebook">摘录本</button></div></div></header>
@@ -923,7 +923,8 @@ function selectedExcerpt(){
   if(fromLine&&toLine&&fromLine.closest('[data-source-sub]')===toLine.closest('[data-source-sub]')){
     const from=lineOffset(question,+fromLine.dataset.answerLine)+TrainingNotes.offset(fromLine,range.startContainer,range.startOffset);
     const to=lineOffset(question,+toLine.dataset.answerLine)+TrainingNotes.offset(toLine,range.endContainer,range.endOffset);
-    if(from<to)part={text:TrainingNotes.clean(answer.slice(from,to)),sub:index,start:from,end:to};
+    const fragment=TrainingNotes.fragment(answer,from,to);
+    if(fragment)part={...fragment,sub:index};
   }
   return {
     part,
@@ -963,16 +964,28 @@ function addExcerpt(value){
     entry={id,source:value.source,parts:[]};
     state.excerpts.unshift(entry);
   }
-  if(!entry.parts.some(p=>p.text===value.part.text&&p.sub===value.part.sub&&p.start===value.part.start&&p.end===value.part.end)){
-    entry.parts.push(value.part);
+  const part=value.part;
+  let removing=false;
+  if(part.free){
+    const index=entry.parts.findIndex(p=>p.free&&p.sub===part.sub&&p.text===part.text);
+    removing=index>=0;
+    if(removing)entry.parts.splice(index,1);
+    else entry.parts.push(part);
+  }else{
+    const question=cases.find(q=>q.id===key).questions[part.sub];
+    const within=p=>!p.free&&p.sub===part.sub;
+    const result=TrainingNotes.toggle(question.steps.map(s=>s.text).join('\n'),entry.parts.filter(within),part);
+    removing=result.removing;
+    entry.parts=entry.parts.filter(p=>!within(p)).concat(result.parts);
   }
+  if(!entry.parts.length)state.excerpts=state.excerpts.filter(n=>n!==entry);
   const saved=persist();
   window.getSelection()?.removeAllRanges();
   excerptDraft=null;
   saveButton.hidden=true;
   renderNoteMarks();
   if(notebookDialog.open)renderNotebook();
-  toast(saved?'已加入摘录本':'已加入，本浏览器无法长期保存');
+  toast((removing?'已取消这段勾画':'已加入摘录本')+(saved?'':'，本浏览器无法长期保存'));
 }
 saveButton.addEventListener('pointerdown',event=>event.preventDefault());
 saveButton.addEventListener('click',()=>addExcerpt(excerptDraft));

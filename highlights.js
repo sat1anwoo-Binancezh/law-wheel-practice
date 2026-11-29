@@ -11,12 +11,17 @@ const TrainingNotes = (() => {
     return prefix.toString().length;
   }
 
+  function fragment(answer, start, end) {
+    const raw = answer.slice(start, end);
+    const text = clean(raw);
+    return text ? {text, start:start+raw.length-raw.trimStart().length, end:start+raw.trimEnd().length} : null;
+  }
+
   function capture(root, range) {
     if (!root?.contains(range.commonAncestorContainer)) return null;
     const start = offset(root, range.startContainer, range.startOffset);
     const end = offset(root, range.endContainer, range.endOffset);
-    const text = clean(root.textContent.slice(start, end));
-    return text ? {text, start, end} : null;
+    return fragment(root.textContent, start, end);
   }
 
   function position(answer, part) {
@@ -44,6 +49,22 @@ const TrainingNotes = (() => {
       else merged.push([start, end]);
     }
     return merged;
+  }
+
+  function toggle(answer, parts, quote) {
+    const {start, end} = fragment(answer, quote.start, quote.end) || quote;
+    const removing = ranges(answer, parts).some(([from,to]) => from <= start && to >= end);
+    if (!removing) return {removing, parts:[...parts, quote]};
+    // Several saved selections may cover the same visible mark.
+    const remaining = parts.flatMap(part => {
+      const pos = position(answer, part);
+      if (!pos || pos[1] <= start || pos[0] >= end) return [part];
+      const ends = [];
+      if (pos[0] < start) ends.push(fragment(answer, pos[0], start));
+      if (pos[1] > end) ends.push(fragment(answer, end, pos[1]));
+      return ends.filter(Boolean).map(text => ({...part, ...text, full:false}));
+    });
+    return {removing, parts:remaining};
   }
 
   function excerpt(answer, parts) {
@@ -109,5 +130,5 @@ const TrainingNotes = (() => {
     setTimeout(() => URL.revokeObjectURL(url), 4000);
   }
 
-  return {clean, offset, capture, position, ranges, excerpt, paint, text, markdown, download};
+  return {clean, offset, fragment, capture, position, ranges, toggle, excerpt, paint, text, markdown, download};
 })();
