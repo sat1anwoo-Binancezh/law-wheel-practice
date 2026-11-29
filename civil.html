@@ -647,6 +647,7 @@ body.typing .step .act{position:static}
 #caseGuide .rcard h3{font-size:1rem;margin-bottom:5px}
 @media(max-width:700px){#methodBtn{white-space:nowrap}}
 </style>
+<script src="highlights.js?v=1"></script>
 </head>
 <body>
 
@@ -3129,7 +3130,7 @@ function renderSide(){
     '<div class="side-today" role="status"><span>今日已做</span><b id="todayCount">'+xwTodayDone()+'</b><span>题</span></div>'+
     '<button class="xw-note-btn" id="xwNotesOpen" type="button" aria-label="打开摘录本">'+
       '<span class="xw-note-label"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 4.5A2.5 2.5 0 0 1 7.5 2H19v19l-7-4-7 4V4.5Z"/></svg>摘录本</span>'+
-      '<b id="xwNotesCount">'+xwNotes().length+' 条</b></button>'+
+      '<b id="xwNotesCount">'+xwNotes().length+' 题</b></button>'+
     '<div class="side-current" aria-label="当前章节：'+esc(TYPE_NAMES[currentKind])+'"><span>当前章节</span><strong>'+esc(TYPE_NAMES[currentKind])+'</strong></div>'+
     '</div><div class="side-scroll" id="sideScroll" aria-label="章节题目列表">';
   QS.forEach(function(q, i){
@@ -3693,7 +3694,7 @@ function reveal(justReady, attempt){
       (comp ? '<button class="btn btn-line" data-a="sheet">收起参考答卷</button>' : '')+
     '</div>'+
     (v ? '<p class="optnote">换个情形是选练，不影响本题完成。</p><div class="vbody" hidden></div>' : '')+
-    '<div class="xw-note-helper">摘录背诵要点：在参考答卷里选中需要背的字句，按 R 标红。同一道题的摘录会连成一段，逗号后自动空一格。</div>'+
+    '<div class="xw-note-helper">摘录背诵要点：在参考答卷里选中需要背的字句，按 R 标红。一道题只收录一条。分开勾画的文字用一个空格，保留答卷标点。</div>'+
     '<details class="review"><summary>查看本题复盘</summary><div class="rv">'+
       '<p class="rv-l">完成 6 个环节，共 '+q.steps.length+' 个判断</p>'+
       '<div class="split3"><div><b>'+n1+'</b><span>首次判断正确</span></div><div><b>'+n2+'</b><span>调整后判断正确</span></div><div><b>'+n3+'</b><span>查看讲解完成</span></div></div>'+
@@ -4190,7 +4191,8 @@ function xwNormalizeNotes(raw){
       var t=typeof p==='string'?p:p&&p.text;
       t=xwCleanText(t);
       if(!t)return;
-      if(!e.parts.some(function(x){return x.text===t;}))e.parts.push({text:t,full:!!(p&&p.full)});
+      var part={text:t, full:!!p?.full, section:p?.section||'sheet', start:p?.start, end:p?.end};
+      if(!e.parts.some(function(x){return x.text===t && x.section===part.section && x.start===part.start && x.end===part.end;}))e.parts.push(part);
     });
   });
   return out.filter(function(n){return n.parts.length>0;});
@@ -4202,15 +4204,19 @@ function xwSaveNotes(a){
   var e=$('xwNotesCount');if(e)e.textContent=a.length+' 题';
 }
 function xwCleanText(s){return String(s||'').replace(/\u00a0/g,' ').replace(/\s+/g,' ').trim();}
-function xwFormatExtract(s){
-  // 只改变摘录本的展示：中英文逗号后空一格；千分位数字不拆开。
-  return xwCleanText(s).replace(/[,，]\s*/g,function(m,off,all){
-    var prev=all.charAt(off-1),next=all.charAt(off+m.length);
-    if(m.charAt(0)===',' && /[0-9]/.test(prev)&&/[0-9]/.test(next))return m;
-    return m.charAt(0)+' ';
-  });
+function xwAnswerText(q,section){
+  if(!q)return '';
+  if(section==='book')return q.bookAnswer||'';
+  var compose=q.steps.find(function(st){return st.type==='compose';});
+  return compose?TrainingNotes.text(compose.pieces.map(function(p){return p.t;}).join('')):'';
 }
-function xwNoteBody(n){return (n.parts||[]).map(function(p){return xwFormatExtract(p.text);}).join(' ').trim();}
+function xwNoteBody(n){
+  var q=QS.find(function(q){return q.id===n.qid;});
+  return ['sheet','book'].map(function(section){
+    var parts=n.parts.filter(function(p){return p.section===section;});
+    return TrainingNotes.excerpt(xwAnswerText(q,section),parts);
+  }).filter(Boolean).join(' ');
+}
 function xwBriefTitle(q){
   // 对目录和按钮的阅读型摘要，绝不改题干、设问本身及判断数据。
   var t=xwCleanText(plain(q.title)).replace(/^请问[:：]?\s*/,'').replace(/^本案中的?/,'').replace(/^在本案中[，,]?/,'');
@@ -4232,11 +4238,14 @@ function xwBriefTitle(q){
 }
 function xwNoteSource(q){return '第 '+(QS.indexOf(q)+1)+' / '+QS.length+' 题 · '+TYPE_NAMES[typeOf(q)]+' · '+q.src+' · '+nameOf(q)+' · 设问：'+plain(q.title);}
 function xwSelectText(){
-  var sel=window.getSelection();if(!sel||sel.isCollapsed||!sel.rangeCount)return '';
-  var r=sel.getRangeAt(0),fin=$('steps').querySelector('.finish');
-  var answer=fin&&fin.querySelector('.sheet .body2');
-  if(!answer||!answer.contains(r.commonAncestorContainer))return '';
-  return xwCleanText(sel.toString());
+  var sel=window.getSelection();
+  if(!sel||sel.isCollapsed||!sel.rangeCount)return null;
+  var range=sel.getRangeAt(0);
+  for(var [section,selector] of [['sheet','.finish .sheet .body2'],['book','.finish .book-answer p']]){
+    var part=TrainingNotes.capture($('steps').querySelector(selector),range);
+    if(part)return {...part,section};
+  }
+  return null;
 }
 function xwNoteToggle(){
   if(!QS[qi])return;
@@ -4246,13 +4255,18 @@ function xwNoteToggle(){
   if(!quote){toast('先选中参考答卷里要背的那一句，再按 R 摘录');return;}
   var a=xwNotes(),idx=a.findIndex(function(n){return n.qid===q.id;});
   var n=idx<0?{qid:q.id,qno:qi+1,type:TYPE_NAMES[typeOf(q)],src:q.src,title:plain(q.title),name:nameOf(q),parts:[],at:Date.now()}:a[idx];
-  var at=n.parts.findIndex(function(p){return p.text===quote;});
+  var answer=xwAnswerText(q,quote.section);
+  var at=n.parts.findIndex(function(p){
+    if(p.section!==quote.section)return false;
+    var pos=TrainingNotes.position(answer,p);
+    return pos && pos[0]===quote.start && pos[1]===quote.end;
+  });
   if(at>=0){
     n.parts.splice(at,1);
     if(!n.parts.length&&idx>=0)a.splice(idx,1);
     toast('已取消这段摘录');
   }else{
-    n.parts.push({text:quote,full:false});n.at=Date.now();
+    n.parts.push(quote);n.at=Date.now();
     if(idx<0)a.push(n);
     toast('已标红并追加到本题摘录');
   }
@@ -4260,31 +4274,18 @@ function xwNoteToggle(){
   var sel=window.getSelection();if(sel)sel.removeAllRanges();
   xwRenderHighlights();
 }
-function xwHighlight(root,quote){
-  if(!root||!quote)return;
-  var walker=document.createTreeWalker(root,NodeFilter.SHOW_TEXT), nodes=[],parts=[],s='';
-  while(walker.nextNode()){
-    var node=walker.currentNode;
-    if(!node.nodeValue)continue;
-    nodes.push(node);parts.push({node:node,start:s.length,end:s.length+node.nodeValue.length});s+=node.nodeValue;
-  }
-  var i=s.indexOf(quote);
-  if(i<0)return; // 仍完整收录；跨换行选区的标红在积累本中可查看
-  var end=i+quote.length;
-  for(var p=parts.length-1;p>=0;p--){
-    var part=parts[p],from=Math.max(i,part.start),to=Math.min(end,part.end);
-    if(to<=from)continue;
-    var r=document.createRange();r.setStart(part.node,from-part.start);r.setEnd(part.node,to-part.start);
-    var mark=document.createElement('span');mark.className='xw-highlight';r.surroundContents(mark);
-  }
-}
 function xwRenderHighlights(){
-  var fin=$('steps').querySelector('.finish');if(!fin||!QS[qi])return;
-  fin.querySelectorAll('.xw-highlight').forEach(function(m){var par=m.parentNode;while(m.firstChild)par.insertBefore(m.firstChild,m);m.remove();par.normalize();});
-  var root=fin.querySelector('.sheet .body2') || fin.querySelector('.derivsum');if(!root)return;
-  root.classList.remove('xw-red-full');
-  var own=xwNotes().filter(function(n){return n.qid===QS[qi].id;});
-  own.forEach(function(n){(n.parts||[]).forEach(function(p){if(p.full)root.classList.add('xw-red-full');else xwHighlight(root,p.text);});});
+  var fin=$('steps').querySelector('.finish'),q=QS[qi];
+  if(!fin||!q)return;
+  fin.querySelectorAll('.xw-highlight').forEach(function(m){var parent=m.parentNode;m.replaceWith(...m.childNodes);parent.normalize();});
+  var note=xwNotes().find(function(n){return n.qid===q.id;});
+  for(var [section,selector] of [['sheet','.sheet .body2'],['book','.book-answer p']]){
+    var root=fin.querySelector(selector);
+    if(!root)continue;
+    var parts=note?note.parts.filter(function(p){return p.section===section;}):[];
+    root.classList.toggle('xw-red-full',parts.some(function(p){return p.full;}));
+    TrainingNotes.paint(root,TrainingNotes.ranges(root.textContent,parts));
+  }
 }
 document.addEventListener('keydown',function(e){
   if((e.key||'').toLowerCase()!=='r'||e.ctrlKey||e.metaKey||e.altKey||e.repeat||e.isComposing)return;
@@ -4296,7 +4297,7 @@ function xwOpenNotes(){
   var modal=$('xwNotebook'),a=xwNotes();
   var h='<div class="rtop"><span class="lb">民法主观题 · 摘录本</span><button class="pill" id="xwNotebookClose">返回练习</button></div>'+
     '<h2>我的核心背诵摘录</h2>'+
-    '<p class="meta">选中参考答卷中的关键词句，按 R 摘录；同一道题自动合并成一段，逗号后自动留空格。再次选中同一段按 R 即取消。</p>'+
+    '<p class="meta">选中参考答卷中的关键词句，按 R 摘录；同一道题合并为一条，按原顺序保留标点。再次选中同一段按 R 即取消。</p>'+
     '<div class="row2"><button class="btn btn-brand" id="xwExportMd"'+(!a.length?' disabled':'')+'>导出 Markdown (.md)</button></div>';
   if(!a.length)h+='<div class="rcard">摘录本还是空的。做完一题，选中需要背的句子按 R 就能开始。</div>';
   a.forEach(function(n,i){
@@ -4317,15 +4318,11 @@ function xwOpenNotes(){
 }
 function xwCloseNotes(){$('xwNotebook').classList.remove('show');document.body.style.overflow='';}
 function xwExportMarkdown(){
-  var a=xwNotes();if(!a.length)return;
-  var lines=['# 小吴法硕 · 民法主观题摘录本','','导出日期：'+new Date().toLocaleString('zh-CN'),'共 '+a.length+' 题',''];
-  a.forEach(function(n){
-    var q=QS.find(function(x){return x.id===n.qid;});
-    var brief=q?xwBriefTitle(q):xwCleanText(n.title||n.name),type=q?TYPE_NAMES[typeOf(q)]:n.type;
-    lines.push('## 【'+brief+'｜'+type+'】','','> 第 '+n.qno+' 题 · '+n.src,'',xwNoteBody(n),'','---','');
+  var entries=xwNotes().map(function(n){
+    var q=QS.find(function(q){return q.id===n.qid;});
+    return {question:q?TrainingNotes.text(q.title):(n.title||n.name||'第 '+n.qno+' 题'),body:xwNoteBody(n)};
   });
-  var blob=new Blob([lines.join('\n')],{type:'text/markdown;charset=utf-8'}),url=URL.createObjectURL(blob),aLink=document.createElement('a');
-  aLink.href=url;aLink.download='小吴法硕-民法主观题摘录本.md';document.body.appendChild(aLink);aLink.click();aLink.remove();setTimeout(function(){URL.revokeObjectURL(url);},4000);
+  if(entries.length)TrainingNotes.download(TrainingNotes.markdown(entries),'民法-勾画.md');
 }
 var xwOrigReveal=reveal;
 reveal=function(){xwOrigReveal.apply(this,arguments);xwRenderHighlights();};
