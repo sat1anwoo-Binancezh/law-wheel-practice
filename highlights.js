@@ -115,6 +115,21 @@ const TrainingNotes = (() => {
     return template.content.textContent;
   }
 
+  function frequency(value) {
+    return Number.isSafeInteger(value) && value > 0 ? value : 0;
+  }
+
+  function findNotes(rows, query, highFirst) {
+    const normalize = value => value.normalize('NFKC').toLowerCase();
+    const words = normalize(query).trim().split(/\s+/).filter(Boolean);
+    const matches = words.length ? rows.filter(({question, body}) => {
+      const fields = [question, body].map(value => normalize(value).replace(/\s+/g, ''));
+      return words.every(word => fields.some(field => field.includes(word)));
+    }) : [...rows];
+    if (highFirst) matches.sort((a, b) => frequency(b.note.frequency) - frequency(a.note.frequency));
+    return matches;
+  }
+
   function markdown(entries) {
     return entries.map(({question, body}) => '## ' + question.replace(/\r?\n/g, ' ') + '\n\n' + body).join('\n\n');
   }
@@ -130,5 +145,5 @@ const TrainingNotes = (() => {
     setTimeout(() => URL.revokeObjectURL(url), 4000);
   }
 
-  return {clean, offset, fragment, capture, position, ranges, toggle, excerpt, paint, text, markdown, download};
+  return {clean, offset, fragment, capture, position, ranges, toggle, excerpt, paint, text, frequency, findNotes, markdown, download};
 })();

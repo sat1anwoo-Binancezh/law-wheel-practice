@@ -647,7 +647,15 @@ body.typing .step .act{position:static}
 #caseGuide .rcard h3{font-size:1rem;margin-bottom:5px}
 @media(max-width:700px){#methodBtn{white-space:nowrap}}
 </style>
-<script src="highlights.js?v=2"></script>
+<style>
+.note-toolbar{display:flex;align-items:center;flex-wrap:wrap;gap:8px;margin:12px 0}
+.note-search{flex:1 1 12rem;min-width:0;max-width:22rem;padding:8px 10px;border:1px solid #b5b9c1;border-radius:8px;background:#fff;color:#222;font:inherit}
+.note-sort{display:inline-flex;align-items:center;gap:5px;font-size:.875rem}
+.note-frequency{display:inline-flex;align-items:center;gap:6px;margin-left:auto;white-space:nowrap}
+.note-frequency .btn{min-width:40px;padding:5px 9px}
+.note-count{font-size:.875rem;white-space:nowrap}
+</style>
+<script src="highlights.js?v=3"></script>
 </head>
 <body>
 
@@ -4186,6 +4194,7 @@ function xwNormalizeNotes(raw){
       byId[k]=e;out.push(e);
     }
     if(n.at && n.at>e.at)e.at=n.at;
+    e.frequency=Math.max(e.frequency||0,TrainingNotes.frequency(n.frequency));
     var parts=Array.isArray(n.parts)?n.parts:[{text:n.text,full:!!n.full}];
     parts.forEach(function(p){
       var t=typeof p==='string'?p:p&&p.text;
@@ -4285,35 +4294,76 @@ document.addEventListener('keydown',function(e){
   if(['INPUT','TEXTAREA','SELECT'].indexOf(tag)>=0||e.target.isContentEditable||$('report').classList.contains('show')||$('xwNotebook').classList.contains('show')||$('mask').classList.contains('show'))return;
   e.preventDefault();xwNoteToggle();
 });
-function xwOpenNotes(){
-  var modal=$('xwNotebook'),a=xwNotes();
-  var h='<div class="rtop"><span class="lb">民法主观题 · 摘录本</span><button class="pill" id="xwNotebookClose">返回练习</button></div>'+
-    '<h2>我的核心背诵摘录</h2>'+
-    '<p class="meta">选中参考答卷中的关键词句，按 R 摘录；同一道题合并为一条，按原顺序保留标点。再次选中同一段按 R 即取消。</p>'+
-    '<div class="row2"><button class="btn btn-brand" id="xwExportMd"'+(!a.length?' disabled':'')+'>导出 Markdown (.md)</button></div>';
-  if(!a.length)h+='<div class="rcard">摘录本还是空的。做完一题，选中需要背的句子按 R 就能开始。</div>';
-  a.forEach(function(n,i){
-    var q=QS.find(function(x){return x.id===n.qid;});
-    var brief=q?xwBriefTitle(q):xwCleanText(n.title||n.name);
-    var type=q?TYPE_NAMES[typeOf(q)]:n.type;
-    h+='<section class="xw-note-entry">'+
-      '<div class="xw-note-qno">第 '+esc(n.qno)+' 题</div>'+
-      '<div class="source">【'+esc(brief)+'｜'+esc(type)+'】</div>'+
-      '<div class="passage">'+esc(xwNoteBody(n))+'</div>'+
-      '<div class="tools"><button class="btn btn-line" data-xw-go="'+esc(n.qid)+'">定位原题</button><button class="btn btn-line" data-xw-del="'+i+'">删除本题摘录</button></div>'+
-      '</section>';
+function xwNoteRows(){
+  return xwNotes().map(function(note){
+    var q=QS.find(function(q){return q.id===note.qid;});
+    return {note,q,question:q?TrainingNotes.text(q.title):(note.title||note.name||'第 '+note.qno+' 题'),body:xwNoteBody(note)};
   });
-  $('xwNotebookIn').innerHTML=h;modal.classList.add('show');document.body.style.overflow='hidden';
-  $('xwNotebookClose').onclick=xwCloseNotes;$('xwExportMd').onclick=xwExportMarkdown;
-  $('xwNotebookIn').querySelectorAll('[data-xw-del]').forEach(function(b){b.onclick=function(){var arr=xwNotes();arr.splice(+b.dataset.xwDel,1);if(!xwSaveNotes(arr)){toast('删除未保存');return;}xwRenderHighlights();xwOpenNotes();};});
-  $('xwNotebookIn').querySelectorAll('[data-xw-go]').forEach(function(b){b.onclick=function(){var j=QS.findIndex(function(q){return q.id===b.dataset.xwGo;});xwCloseNotes();if(j>=0){load(j);window.scrollTo({top:0});}};});
+}
+function xwRenderNotes(){
+  const rows=xwNoteRows();
+  const matches=TrainingNotes.findNotes(rows,$('xwNoteSearch').value,$('xwHighFirst').checked);
+  $('xwExportMd').disabled=!rows.length;
+  $('xwNoteMatches').textContent=matches.length+' 题';
+  const empty=rows.length?'没有找到相关摘录。':'摘录本还是空的。选中要背的文字，按 R 加入摘录本。';
+  $('xwNoteResults').innerHTML=matches.length?matches.map(({note,q,question,body})=>{
+    const brief=q?xwBriefTitle(q):xwCleanText(question);
+    const type=q?TYPE_NAMES[typeOf(q)]:note.type;
+    return '<section class="xw-note-entry" data-note-qid="'+esc(note.qid)+'">'+
+      '<div class="xw-note-qno">第 '+esc(note.qno)+' 题</div>'+
+      '<div class="source">【'+esc(brief)+'｜'+esc(type)+'】</div>'+
+      '<div class="passage">'+esc(body)+'</div>'+
+      '<div class="tools"><button type="button" class="btn btn-line" data-note-action="go">定位原题</button>'+
+      '<button type="button" class="btn btn-line" data-note-action="delete">删除本题摘录</button>'+
+      '<span class="note-frequency"><span>考频 '+note.frequency+'</span>'+
+      '<button type="button" class="btn btn-line" aria-label="考频加一" data-note-action="frequency">+1</button></span></div></section>';
+  }).join(''):'<div class="rcard">'+empty+'</div>';
+}
+function xwOpenNotes(){
+  $('xwNotebookIn').innerHTML='<div class="rtop"><span class="lb">民法 · 摘录本</span><button class="pill" id="xwNotebookClose">返回练习</button></div>'+
+    '<h2>我的核心背诵摘录</h2>'+
+    '<p class="meta">选中参考答卷中的关键词句，按 R 摘录。同一道题合并为一条，按原顺序保留标点。再次选中同一段按 R 即取消。</p>'+
+    '<div class="note-toolbar"><button type="button" class="btn btn-brand" id="xwExportMd">导出 Markdown (.md)</button>'+
+    '<input type="search" class="note-search" id="xwNoteSearch" placeholder="搜索题目或摘抄" aria-label="搜索题目或摘抄">'+
+    '<label class="note-sort"><input type="checkbox" id="xwHighFirst">高频优先</label>'+
+    '<span class="note-count" id="xwNoteMatches" aria-live="polite"></span></div><div id="xwNoteResults"></div>';
+  $('xwNotebook').classList.add('show');
+  document.body.style.overflow='hidden';
+  $('xwNotebookClose').onclick=xwCloseNotes;
+  $('xwExportMd').onclick=xwExportMarkdown;
+  $('xwNoteSearch').oninput=xwRenderNotes;
+  $('xwHighFirst').onchange=xwRenderNotes;
+  $('xwNoteResults').onclick=event=>{
+    const button=event.target.closest('button[data-note-action]');
+    if(!button)return;
+    const entry=button.closest('[data-note-qid]');
+    const id=entry.dataset.noteQid;
+    const action=button.dataset.noteAction;
+    if(action==='go'){
+      const index=QS.findIndex(q=>q.id===id);
+      xwCloseNotes();
+      if(index>=0){load(index);window.scrollTo({top:0});}
+      return;
+    }
+    const notes=xwNotes(), index=notes.findIndex(note=>note.qid===id);
+    if(index<0)return;
+    const note=notes[index];
+    if(action==='delete')notes.splice(index,1);
+    else note.frequency+=1;
+    if(!xwSaveNotes(notes)){toast('保存失败');return;}
+    if(action==='delete')xwRenderHighlights();
+    if(action==='frequency'&&!$('xwHighFirst').checked){
+      entry.querySelector('.note-frequency span').textContent='考频 '+note.frequency;
+      return;
+    }
+    xwRenderNotes();
+    if(action==='frequency')$('xwNoteResults').querySelector('[data-note-qid="'+CSS.escape(id)+'"] [data-note-action="frequency"]')?.focus({preventScroll:true});
+  };
+  xwRenderNotes();
 }
 function xwCloseNotes(){$('xwNotebook').classList.remove('show');document.body.style.overflow='';}
 function xwExportMarkdown(){
-  var entries=xwNotes().map(function(n){
-    var q=QS.find(function(q){return q.id===n.qid;});
-    return {question:q?TrainingNotes.text(q.title):(n.title||n.name||'第 '+n.qno+' 题'),body:xwNoteBody(n)};
-  });
+  const entries=xwNoteRows();
   if(entries.length)TrainingNotes.download(TrainingNotes.markdown(entries),'民法-勾画.md');
 }
 var xwOrigReveal=reveal;
